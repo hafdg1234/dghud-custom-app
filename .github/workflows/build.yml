@@ -10,7 +10,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4.0.4
       - name: Accept licenses
         run: yes | sdkmanager --licenses || true
       - name: Install SDK 33
