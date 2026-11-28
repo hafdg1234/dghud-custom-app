@@ -8,7 +8,6 @@
     <application
         android:allowBackup="false"
         android:label="HUD自定义"
-        android:hardwareAccelerated="false" 
         android:theme="@style/AppTheme">
         <activity
             android:name=".MainActivity"
