@@ -21,6 +21,10 @@ public class PreviewView extends View {
     }
 
     public void setBitmap(Bitmap bmp) {
+        // 销毁旧的 bitmap 释放内存
+        if (this.bitmap != null && !this.bitmap.isRecycled()) {
+            this.bitmap.recycle();
+        }
         this.bitmap = bmp;
         invalidate();
     }
@@ -28,7 +32,7 @@ public class PreviewView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (bitmap == null) return;
+        if (bitmap == null || bitmap.isRecycled()) return;
         float scale = Math.min(getWidth() / 480f, getHeight() / 240f);
         float w = 480 * scale;
         float h = 240 * scale;
