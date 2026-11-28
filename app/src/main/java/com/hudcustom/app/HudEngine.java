@@ -39,7 +39,7 @@ public class HudEngine {
     private long lastEncodeMs;
     private long lastSendMs;
     private int frameCount;
-    private long lastUiUpdateMs = 0; // 新增：控制 UI 刷新频率
+    private long lastUiUpdateMs = 0;
 
     private final Bitmap frameBitmap;
     private final Canvas frameCanvas;
@@ -138,10 +138,12 @@ public class HudEngine {
         }
         long t1 = System.currentTimeMillis();
         sendHudi(png, seqVal, ip, port);
+        // 发送 HUD1 保活包，防止画面因超时消失
+        sendHud1KeepAlive(ip, port, seqVal);
+        
         lastSendMs = System.currentTimeMillis() - t1;
         frameCount++;
         
-        // 核心修改：UI 预览每 1000 毫秒（1秒）才更新一次，防止车机 UI 线程卡死花屏
         long now = System.currentTimeMillis();
         boolean updateUi = (now - lastUiUpdateMs >= 1000);
         if (updateUi) {
@@ -156,6 +158,30 @@ public class HudEngine {
             listener.onStats("编码 " + lastEncodeMs + "ms  发送 " + lastSendMs
                     + "ms  失败 " + failCount + "  帧 " + frameCount
                     + "  PNG " + png.length + "B");
+        }
+    }
+
+    // 发送 44 字节保活状态包
+    private void sendHud1KeepAlive(String ip, int port, int seqVal) {
+        try {
+            DatagramSocket socket = new DatagramSocket();
+            try {
+                ByteBuffer bb = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
+                bb.put("HUD1".getBytes(StandardCharsets.US_ASCII));
+                bb.putShort((short) (seqVal & 0xFFFF)); // seq
+                bb.put((byte) 1); // mode = 1 (NAVI)
+                bb.put((byte) 0); // lights count
+                bb.put((byte) 0); // lanes count
+                bb.put((byte) 0); // origin x
+                bb.put((byte) 0); // origin y
+                // 剩余字节默认 0
+                socket.send(new DatagramPacket(bb.array(), bb.array().length,
+                        InetAddress.getByName(ip), port));
+            } finally {
+                socket.close();
+            }
+        } catch (Exception e) {
+            // 保活失败静默处理，不阻塞推图
         }
     }
 
