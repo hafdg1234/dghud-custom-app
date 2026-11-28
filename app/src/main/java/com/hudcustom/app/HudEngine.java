@@ -39,6 +39,7 @@ public class HudEngine {
     private long lastEncodeMs;
     private long lastSendMs;
     private int frameCount;
+    private long lastUiUpdateMs = 0; // 新增：控制 UI 刷新频率
 
     private final Bitmap frameBitmap;
     private final Canvas frameCanvas;
@@ -139,9 +140,19 @@ public class HudEngine {
         sendHudi(png, seqVal, ip, port);
         lastSendMs = System.currentTimeMillis() - t1;
         frameCount++;
-        Bitmap copy = bmp.copy(Bitmap.Config.ARGB_8888, false);
+        
+        // 核心修改：UI 预览每 1000 毫秒（1秒）才更新一次，防止车机 UI 线程卡死花屏
+        long now = System.currentTimeMillis();
+        boolean updateUi = (now - lastUiUpdateMs >= 1000);
+        if (updateUi) {
+            lastUiUpdateMs = now;
+        }
+
         if (listener != null) {
-            listener.onPreview(copy);
+            if (updateUi) {
+                Bitmap copy = bmp.copy(Bitmap.Config.ARGB_8888, false);
+                listener.onPreview(copy);
+            }
             listener.onStats("编码 " + lastEncodeMs + "ms  发送 " + lastSendMs
                     + "ms  失败 " + failCount + "  帧 " + frameCount
                     + "  PNG " + png.length + "B");
