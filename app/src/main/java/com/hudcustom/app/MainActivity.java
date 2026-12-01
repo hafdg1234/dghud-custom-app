@@ -8,7 +8,6 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.os.Bundle;
-import android.os.Environment;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -76,15 +75,12 @@ public class MainActivity extends Activity {
             }
             sb.append("\n");
 
-            // 追加日志并限制长度（防止内存爆掉）
             logBuilder.append(sb.toString());
-            if (logBuilder.length() > 50000) { // 保留最后 5 万字符
+            if (logBuilder.length() > 50000) {
                 logBuilder.delete(0, 20000);
             }
             
             tvAmapData.setText(logBuilder.toString());
-            
-            // 自动滚动到最底部
             scrollView.post(() -> scrollView.fullScroll(ScrollView.FOCUS_DOWN));
         }
     };
@@ -160,22 +156,22 @@ public class MainActivity extends Activity {
 
         btnRecover.setOnClickListener(v -> new Thread(() -> engine.clearHud(etIp.getText().toString().trim(), parsePort())).start());
 
-        // 保存日志按钮事件
         btnSaveLog.setOnClickListener(v -> saveLogToFile());
     }
 
     private void saveLogToFile() {
         try {
-            File dir = new File(Environment.getExternalStorageDirectory(), "Download");
-            if (!dir.exists()) dir.mkdirs();
+            // 使用 App 私有目录，不需要申请存储权限
+            File dir = getExternalFilesDir(null);
+            if (dir != null && !dir.exists()) dir.mkdirs();
             
             File file = new File(dir, "AmapHudLog_" + System.currentTimeMillis() + ".txt");
             FileOutputStream fos = new FileOutputStream(file);
             fos.write(logBuilder.toString().getBytes());
             fos.close();
             
-            Toast.makeText(this, "日志已保存到: " + file.getAbsolutePath(), Toast.LENGTH_LONG).show();
-            tvStatus.setText("状态：日志已保存至 Download 目录");
+            Toast.makeText(this, "保存成功！路径在App私有目录中", Toast.LENGTH_LONG).show();
+            tvStatus.setText("状态：日志已保存，请去 Android/data/com.hudcustom.app/files/ 提取");
         } catch (Exception e) {
             Toast.makeText(this, "保存失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
@@ -183,6 +179,9 @@ public class MainActivity extends Activity {
 
     private void requestAmapData() {
         Intent intent = new Intent("AUTONAVI_STANDARD_BROADCAST_RECV");
+        
+        // 根据手册，定向发送给高德车机版，防止被系统拦截
+        intent.setPackage("com.autonavi.amapauto");
         intent.putExtra("KEY_TYPE", 10062);
         sendBroadcast(intent);
         intent.putExtra("KEY_TYPE", 10061);
