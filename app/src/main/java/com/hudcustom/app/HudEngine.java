@@ -49,6 +49,11 @@ public class HudEngine {
     private final Paint limitPaint = new Paint();
     private final Paint mapPaint = new Paint();
 
+    private int mockLightColor = 1;
+    private int mockLightDir = 0;
+    private int mockCountdown = 9;
+    private long lastMockUpdate = 0;
+
     public HudEngine(Context context, Listener listener) {
         this.context = context.getApplicationContext();
         this.listener = listener;
@@ -71,6 +76,14 @@ public class HudEngine {
         stopInternal(false);
         running = true;
         acquireWifiLock();
+        
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                sendHudpLayout(ip, port);
+            }
+        }).start();
+
         long period = (long) (1000f / fps);
         if (period < 100) period = 100;
         executor = Executors.newSingleThreadScheduledExecutor();
@@ -113,6 +126,7 @@ public class HudEngine {
             @Override
             public void run() {
                 try {
+                    sendHudpLayout(ip, port);
                     doFrame(ip, port, showLimit, limit, showMap);
                     if (listener != null) listener.onStatus("单帧已发送");
                 } catch (Exception e) {
@@ -136,10 +150,12 @@ public class HudEngine {
             lastEncodeMs = System.currentTimeMillis() - t0;
             png = baos.toByteArray();
         }
+        
         long t1 = System.currentTimeMillis();
+        
+        updateMockTraffic();
+        sendHud1(ip, port, seqVal);
         sendHudi(png, seqVal, ip, port);
-        // 发送 HUD1 保活包，防止画面因超时消失
-        sendHud1KeepAlive(ip, port, seqVal);
         
         lastSendMs = System.currentTimeMillis() - t1;
         frameCount++;
@@ -161,55 +177,88 @@ public class HudEngine {
         }
     }
 
-    // 发送 44 字节保活状态包
-    private void sendHud1KeepAlive(String ip, int port, int seqVal) {
+    private void updateMockTraffic() {
+        long now = System.currentTimeMillis();
+        if (now - lastMockUpdate > 1000) {
+            lastMockUpdate = now;
+            mockCountdown--;
+            if (mockCountdown < 0) {
+                mockCountdown = 9;
+                if (mockLightColor == 1) {
+                    mockLightColor = 4;
+                } else {
+                    mockLightColor = 1;
+                }
+            }
+        }
+    }
+
+    private void sendHud1(String ip, int port, int seqVal) {
         try {
             DatagramSocket socket = new DatagramSocket();
             try {
                 ByteBuffer bb = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
                 bb.put("HUD1".getBytes(StandardCharsets.US_ASCII));
-                bb.putShort((short) (seqVal & 0xFFFF)); // seq
-                bb.put((byte) 1); // mode = 1 (NAVI)
-                bb.put((byte) 0); // lights count
-                bb.put((byte) 0); // lanes count
-                bb.put((byte) 0); // origin x
-                bb.put((byte) 0); // origin y
-                // 剩余字节默认 0
+                bb.putShort((short) 3);
+                bb.putShort((short) (seqVal & 0xFFFF));
+                bb.put((byte) 1);
+                bb.put((byte) 1);
+                bb.put((byte) 0);
+                
+                bb.put((byte) mockLightColor);
+                bb.put((byte) mockLightDir);
+                bb.putShort((short) mockCountdown);
+                bb.put(new byte[12]);
+                
+                for (int i = 0; i < 10; i++) {
+                    bb.put((byte) 255);
+                }
+                
+                bb.putShort((short) 0);
+                bb.putShort((short) 340);
+                bb.putShort((short) 45);
+                
                 socket.send(new DatagramPacket(bb.array(), bb.array().length,
                         InetAddress.getByName(ip), port));
             } finally {
                 socket.close();
             }
-        } catch (Exception e) {
-            // 保活失败静默处理，不阻塞推图
-        }
+        } catch (Exception e) {}
+    }
+
+    private void sendHudpLayout(String ip, int port) {
+        try {
+            DatagramSocket socket = new DatagramSocket();
+            try {
+                sendHudpPacket(socket, ip, port, 3, 0, 35, 0);
+                sendHudpPacket(socket, ip, port, 4, 0, 480, 0);
+                sendHudpPacket(socket, ip, port, 1, 0, 340, 45);
+            } finally {
+                socket.close();
+            }
+        } catch (Exception e) {}
+    }
+
+    private void sendHudpPacket(DatagramSocket socket, String ip, int port, int kind, int channel, int v1, int v2) throws Exception {
+        ByteBuffer bb = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
+        bb.put("HUDP".getBytes(StandardCharsets.US_ASCII));
+        bb.putShort((short) 1);
+        bb.put((byte) kind);
+        bb.put((byte) channel);
+        bb.putShort((short) v1);
+        bb.putShort((short) v2);
+        socket.send(new DatagramPacket(bb.array(), bb.array().length, InetAddress.getByName(ip), port));
     }
 
     private Bitmap renderFrame(int seqVal, boolean showLimit, int limit, boolean showMap) {
         frameCanvas.drawColor(Color.BLACK);
-        frameCanvas.drawRect(2, 2, 478, 238, borderPaint);
-
-        cornerPaint.setColor(Color.RED);
-        frameCanvas.drawRect(2, 2, 22, 22, cornerPaint);
-        cornerPaint.setColor(Color.GREEN);
-        frameCanvas.drawRect(458, 2, 478, 22, cornerPaint);
-        cornerPaint.setColor(Color.BLUE);
-        frameCanvas.drawRect(2, 218, 22, 238, cornerPaint);
-        cornerPaint.setColor(Color.rgb(255, 140, 0));
-        frameCanvas.drawRect(458, 218, 478, 238, cornerPaint);
-
-        textPaint.setColor(Color.WHITE);
-        textPaint.setTextSize(18);
-        frameCanvas.drawText("HUD 480x240  seq=" + seqVal, 30, 60, textPaint);
-
+        
         if (showLimit) {
             limitPaint.setColor(Color.YELLOW);
-            frameCanvas.drawCircle(400, 120, 38, limitPaint);
+            frameCanvas.drawCircle(400, 200, 30, limitPaint);
             textPaint.setColor(Color.YELLOW);
-            textPaint.setTextSize(36);
-            frameCanvas.drawText(String.valueOf(limit), 380, 132, textPaint);
-            textPaint.setTextSize(14);
-            frameCanvas.drawText("限速", 390, 170, textPaint);
+            textPaint.setTextSize(28);
+            frameCanvas.drawText(String.valueOf(limit), 385, 210, textPaint);
         }
 
         if (showMap) {
@@ -219,6 +268,13 @@ public class HudEngine {
             textPaint.setTextSize(16);
             frameCanvas.drawText("地图小窗占位", 60, 175, textPaint);
         }
+        
+        textPaint.setColor(Color.WHITE);
+        textPaint.setTextSize(60);
+        frameCanvas.drawText("49", 300, 180, textPaint);
+        textPaint.setTextSize(16);
+        frameCanvas.drawText("km/h", 370, 180, textPaint);
+        
         return frameBitmap;
     }
 
