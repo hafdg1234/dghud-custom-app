@@ -65,14 +65,44 @@ public class MainActivity extends Activity {
             int type = intent.getIntExtra("KEY_TYPE", 0);
             HudStateManager state = HudStateManager.getInstance();
 
-            // 1. 提取核心数据供 HUD 绘图
+            // 提取车速 (修复类型转换问题)
             if (bundle.containsKey("CUR_SPEED")) {
-                state.currentSpeed = intent.getDoubleExtra("CUR_SPEED", 0);
-            } else if (bundle.containsKey("EXTRA_LOCATION_INFO")) {
-                // 如果 CUR_SPEED 没给，尝试从 JSON 里提取车速
-                // JSON 格式类似 {"bearing":..., "speed":0.0}
+                try {
+                    Object speedObj = bundle.get("CUR_SPEED");
+                    if (speedObj != null) {
+                        state.currentSpeed = (int) Double.parseDouble(speedObj.toString());
+                    }
+                } catch (Exception e) {}
             }
 
+            // 提取导航核心数据 (来自 T:10001)
+            if (type == 10001) {
+                if (bundle.containsKey("ETA_TEXT")) {
+                    String eta = intent.getStringExtra("ETA_TEXT");
+                    // 日志里是 "预计下午01:35到达"，我们只取时间
+                    if (eta != null) {
+                        eta = eta.replace("预计", "").replace("到达", "");
+                        state.etaText = eta;
+                    }
+                }
+                if (bundle.containsKey("ROUTE_REMAIN_DIS")) {
+                    int dis = intent.getIntExtra("ROUTE_REMAIN_DIS", 0);
+                    if (dis >= 1000) {
+                        state.remainDis = String.format(Locale.getDefault(), "%.1f km", dis / 1000.0);
+                    } else {
+                        state.remainDis = dis + " m";
+                    }
+                }
+                if (bundle.containsKey("ROUTE_REMAIN_TIME")) {
+                    int time = intent.getIntExtra("ROUTE_REMAIN_TIME", 0);
+                    state.remainTime = (time / 60) + " min";
+                }
+                if (bundle.containsKey("NEXT_ROAD_NAME")) {
+                    state.nextRoadName = intent.getStringExtra("NEXT_ROAD_NAME");
+                }
+            }
+
+            // 提取红绿灯
             if (bundle.containsKey("EXTRA_TRAFFICLIGHTSTATUS")) {
                 state.lightStatus = intent.getIntExtra("EXTRA_TRAFFICLIGHTSTATUS", -1);
                 state.lightCountdown = intent.getIntExtra("EXTRA_REDLIGHTCOUNTDOWNSECONDS", 0);
@@ -81,24 +111,7 @@ public class MainActivity extends Activity {
                 state.lightCountdown = intent.getIntExtra("redLightCountDownSeconds", 0);
             }
 
-            // 提取导航剩余信息 (从你的截图中看到的真实字段)
-            if (bundle.containsKey("ETA_TEXT")) {
-                state.etaText = intent.getStringExtra("ETA_TEXT");
-            }
-            if (bundle.containsKey("ROUTE_REMAIN_DIS")) {
-                int dis = intent.getIntExtra("ROUTE_REMAIN_DIS", 0);
-                if (dis > 1000) {
-                    state.remainDis = String.format(Locale.getDefault(), "%.1f km", dis / 1000.0);
-                } else {
-                    state.remainDis = dis + " m";
-                }
-            }
-            if (bundle.containsKey("ROUTE_REMAIN_TIME")) {
-                int time = intent.getIntExtra("ROUTE_REMAIN_TIME", 0);
-                state.remainTime = time + " min"; // 根据实际单位调整
-            }
-
-            // 2. 扒出所有字段存日志
+            // 记录日志
             StringBuilder sb = new StringBuilder();
             Set<String> keys = bundle.keySet();
             for (String key : keys) {
@@ -108,12 +121,9 @@ public class MainActivity extends Activity {
                     sb.append(key).append("=").append(value).append("; ");
                 }
             }
-
             if (sb.length() > 0) {
                 logBuilder.append("[").append(sdf.format(new Date())).append("] T:").append(type).append(" | ").append(sb.toString()).append("\n");
-                if (logBuilder.length() > 30000) {
-                    logBuilder.delete(0, 10000);
-                }
+                if (logBuilder.length() > 30000) logBuilder.delete(0, 10000);
             }
         }
     };
@@ -172,7 +182,6 @@ public class MainActivity extends Activity {
         requestAmapData();
         uiHandler.post(uiUpdateRunnable);
 
-        // ... 按钮点击事件保持不变 ...
         btnStart.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -221,7 +230,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        // 修复保存日志功能
         btnSaveLog.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -231,7 +239,6 @@ public class MainActivity extends Activity {
                     fos.write(logBuilder.toString().getBytes());
                     fos.close();
                     Toast.makeText(MainActivity.this, "已保存至: " + file.getAbsolutePath(), Toast.LENGTH_LONG).show();
-                    tvStatus.setText("状态：日志已保存至私有目录");
                 } catch (Exception e) {
                     tvStatus.setText("状态：保存失败");
                 }
