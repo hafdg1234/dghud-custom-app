@@ -8,15 +8,13 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.TextView;
-import android.widget.Toast;
 
-import java.io.File;
-import java.io.FileOutputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -35,6 +33,19 @@ public class MainActivity extends Activity {
 
     private SimpleDateFormat sdf = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
 
+    // 定时刷新UI的Handler
+    private Handler uiHandler = new Handler(Looper.getMainLooper());
+    private Runnable uiUpdateRunnable = new Runnable() {
+        @Override
+        public void run() {
+            HudStateManager state = HudStateManager.getInstance();
+            tvAmapData.setText("实时数据:\n车速: " + state.currentSpeed + " km/h\n" +
+                               "红绿灯状态: " + state.lightStatus + "\n" +
+                               "读秒: " + state.lightCountdown + " s");
+            uiHandler.postDelayed(this, 1000); // 每秒刷新一次界面文本
+        }
+    };
+
     private final BroadcastReceiver amapReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -42,26 +53,32 @@ public class MainActivity extends Activity {
             if (action == null) return;
 
             HudStateManager state = HudStateManager.getInstance();
-            long now = System.currentTimeMillis();
 
             if ("AUTONAVI_STANDARD_BROADCAST_SEND".equals(action)) {
-                int type = intent.getIntExtra("KEY_TYPE", 0);
-
+                // 1. 抓取车速
                 if (intent.hasExtra("CUR_SPEED")) {
                     state.currentSpeed = intent.getDoubleExtra("CUR_SPEED", 0);
                 }
 
+                // 2. 抓取红绿灯 (兼容两种命名方式)
+                int lStatus = -1;
+                int lCountdown = 0;
+                boolean hasLight = false;
+
                 if (intent.hasExtra("EXTRA_TRAFFICLIGHTSTATUS")) {
-                    state.lightStatus = intent.getIntExtra("EXTRA_TRAFFICLIGHTSTATUS", -1);
-                    state.lightCountdown = intent.getIntExtra("EXTRA_REDLIGHTCOUNTDOWNSECONDS", 0);
+                    lStatus = intent.getIntExtra("EXTRA_TRAFFICLIGHTSTATUS", -1);
+                    lCountdown = intent.getIntExtra("EXTRA_REDLIGHTCOUNTDOWNSECONDS", 0);
+                    hasLight = true;
+                } else if (intent.hasExtra("trafficLightStatus")) {
+                    lStatus = intent.getIntExtra("trafficLightStatus", -1);
+                    lCountdown = intent.getIntExtra("redLightCountDownSeconds", 0);
+                    hasLight = true;
                 }
-            }
-            
-            // 这里只做极低频率的界面刷新，绝不卡死
-            if (now % 1000 < 100) { 
-                tvAmapData.setText("实时数据:\n车速: " + state.currentSpeed + " km/h\n" +
-                                   "红绿灯状态: " + state.lightStatus + "\n" +
-                                   "读秒: " + state.lightCountdown + " s");
+
+                if (hasLight) {
+                    state.lightStatus = lStatus;
+                    state.lightCountdown = lCountdown;
+                }
             }
         }
     };
@@ -117,6 +134,9 @@ public class MainActivity extends Activity {
         registerReceiver(amapReceiver, filter);
 
         requestAmapData();
+        
+        // 启动定时刷新UI
+        uiHandler.post(uiUpdateRunnable);
 
         btnHeartbeat.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -166,7 +186,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        // 暂时隐藏保存日志按钮，因为已经不卡了，不需要存日志了
         btnSaveLog.setVisibility(View.GONE);
     }
 
@@ -182,6 +201,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        uiHandler.removeCallbacks(uiUpdateRunnable);
         unregisterReceiver(amapReceiver);
         if (engine != null) engine.shutdown();
     }
@@ -193,7 +213,7 @@ public class MainActivity extends Activity {
         SharedPreferences p = getSharedPreferences("hud", MODE_PRIVATE);
         etIp.setText(p.getString("ip", "192.168.10.1"));
         etPort.setText(String.valueOf(p.getInt("port", 9508)));
-        etFps.setText(String.valueOf(p.getFloat("fps", 2f))); // 默认2帧，兼顾流畅与性能
+        etFps.setText(String.valueOf(p.getFloat("fps", 2f)));
     }
 
     private void savePrefs() {
