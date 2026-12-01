@@ -10,8 +10,8 @@ import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -27,14 +27,12 @@ public class MainActivity extends Activity {
     private TextView tvStatus;
     private TextView tvStats;
     private TextView tvAmapData;
-    private ScrollView scrollView;
     private EditText etIp;
     private EditText etPort;
     private EditText etFps;
     private Button btnStart;
     private Button btnStop;
 
-    private StringBuilder logBuilder = new StringBuilder();
     private SimpleDateFormat sdf = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
 
     private final BroadcastReceiver amapReceiver = new BroadcastReceiver() {
@@ -43,48 +41,28 @@ public class MainActivity extends Activity {
             String action = intent.getAction();
             if (action == null) return;
 
-            StringBuilder sb = new StringBuilder();
-            sb.append("[").append(sdf.format(new Date())).append("] ");
-            
+            HudStateManager state = HudStateManager.getInstance();
+            long now = System.currentTimeMillis();
+
             if ("AUTONAVI_STANDARD_BROADCAST_SEND".equals(action)) {
                 int type = intent.getIntExtra("KEY_TYPE", 0);
-                sb.append("Type:").append(type).append(" | ");
 
                 if (intent.hasExtra("CUR_SPEED")) {
-                    double speed = intent.getDoubleExtra("CUR_SPEED", 0);
-                    sb.append("车速:").append(speed).append(" ");
+                    state.currentSpeed = intent.getDoubleExtra("CUR_SPEED", 0);
                 }
 
-                if (type == 13012) {
-                    String driveWay = intent.getStringExtra("EXTRA_DRIVE_WAY");
-                    if (driveWay == null) driveWay = intent.getStringExtra("driveWay");
-                    sb.append("\n车道:").append(driveWay).append(" ");
+                if (intent.hasExtra("EXTRA_TRAFFICLIGHTSTATUS")) {
+                    state.lightStatus = intent.getIntExtra("EXTRA_TRAFFICLIGHTSTATUS", -1);
+                    state.lightCountdown = intent.getIntExtra("EXTRA_REDLIGHTCOUNTDOWNSECONDS", 0);
                 }
-                
-                if (intent.hasExtra("EXTRA_TRAFFICLIGHTSTATUS") || intent.hasExtra("trafficLightStatus")) {
-                    int status = intent.getIntExtra("EXTRA_TRAFFICLIGHTSTATUS", intent.getIntExtra("trafficLightStatus", 0));
-                    int countdown = intent.getIntExtra("EXTRA_REDLIGHTCOUNTDOWNSECONDS", intent.getIntExtra("redLightCountDownSeconds", 0));
-                    sb.append("\n红绿灯: 状态=").append(status).append(" 读秒=").append(countdown).append(" ");
-                }
-            } else if ("NAVITOOL_CRUISE_TRAFFIC_LIGHTS".equals(action)) {
-                String data = intent.getStringExtra("data");
-                sb.append("\n多路口灯:").append(data);
-            }
-            sb.append("\n");
-
-            logBuilder.append(sb.toString());
-            if (logBuilder.length() > 50000) {
-                logBuilder.delete(0, 20000);
             }
             
-            tvAmapData.setText(logBuilder.toString());
-            
-            scrollView.post(new Runnable() {
-                @Override
-                public void run() {
-                    scrollView.fullScroll(ScrollView.FOCUS_DOWN);
-                }
-            });
+            // 这里只做极低频率的界面刷新，绝不卡死
+            if (now % 1000 < 100) { 
+                tvAmapData.setText("实时数据:\n车速: " + state.currentSpeed + " km/h\n" +
+                                   "红绿灯状态: " + state.lightStatus + "\n" +
+                                   "读秒: " + state.lightCountdown + " s");
+            }
         }
     };
 
@@ -96,7 +74,6 @@ public class MainActivity extends Activity {
         tvStatus = (TextView) findViewById(R.id.tvStatus);
         tvStats = (TextView) findViewById(R.id.tvStats);
         tvAmapData = (TextView) findViewById(R.id.tvAmapData);
-        scrollView = (ScrollView) findViewById(R.id.scrollView);
         etIp = (EditText) findViewById(R.id.etIp);
         etPort = (EditText) findViewById(R.id.etPort);
         etFps = (EditText) findViewById(R.id.etFps);
@@ -113,27 +90,21 @@ public class MainActivity extends Activity {
             public void onPreview(final Bitmap bmp) {
                 runOnUiThread(new Runnable() {
                     @Override
-                    public void run() {
-                        previewView.setBitmap(bmp);
-                    }
+                    public void run() { previewView.setBitmap(bmp); }
                 });
             }
             @Override
             public void onStatus(final String msg) {
                 runOnUiThread(new Runnable() {
                     @Override
-                    public void run() {
-                        tvStatus.setText("状态：" + msg);
-                    }
+                    public void run() { tvStatus.setText("状态：" + msg); }
                 });
             }
             @Override
             public void onStats(final String stats) {
                 runOnUiThread(new Runnable() {
                     @Override
-                    public void run() {
-                        tvStats.setText("统计：" + stats);
-                    }
+                    public void run() { tvStats.setText("统计：" + stats); }
                 });
             }
         });
@@ -143,7 +114,6 @@ public class MainActivity extends Activity {
 
         IntentFilter filter = new IntentFilter();
         filter.addAction("AUTONAVI_STANDARD_BROADCAST_SEND");
-        filter.addAction("NAVITOOL_CRUISE_TRAFFIC_LIGHTS");
         registerReceiver(amapReceiver, filter);
 
         requestAmapData();
@@ -153,9 +123,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 new Thread(new Runnable() {
                     @Override
-                    public void run() {
-                        engine.testHeartbeat(etIp.getText().toString().trim(), parsePort());
-                    }
+                    public void run() { engine.testHeartbeat(etIp.getText().toString().trim(), parsePort()); }
                 }).start();
             }
         });
@@ -164,8 +132,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 savePrefs();
-                // 默认开启限速(80)和地图占位
-                engine.start(etIp.getText().toString().trim(), parsePort(), parseFps(), true, 80, true);
+                engine.start(etIp.getText().toString().trim(), parsePort(), parseFps());
                 btnStart.setEnabled(false);
                 btnStop.setEnabled(true);
                 requestAmapData();
@@ -185,7 +152,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 savePrefs();
-                engine.sendSingleFrame(etIp.getText().toString().trim(), parsePort(), true, 80, true);
+                engine.sendSingleFrame(etIp.getText().toString().trim(), parsePort());
             }
         });
 
@@ -194,36 +161,13 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 new Thread(new Runnable() {
                     @Override
-                    public void run() {
-                        engine.clearHud(etIp.getText().toString().trim(), parsePort());
-                    }
+                    public void run() { engine.clearHud(etIp.getText().toString().trim(), parsePort()); }
                 }).start();
             }
         });
 
-        btnSaveLog.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                saveLogToFile();
-            }
-        });
-    }
-
-    private void saveLogToFile() {
-        try {
-            File dir = getExternalFilesDir(null);
-            if (dir != null && !dir.exists()) dir.mkdirs();
-            
-            File file = new File(dir, "AmapHudLog_" + System.currentTimeMillis() + ".txt");
-            FileOutputStream fos = new FileOutputStream(file);
-            fos.write(logBuilder.toString().getBytes());
-            fos.close();
-            
-            Toast.makeText(this, "保存成功！路径在App私有目录中", Toast.LENGTH_LONG).show();
-            tvStatus.setText("状态：日志已保存，请去 Android/data/com.hudcustom.app/files/ 提取");
-        } catch (Exception e) {
-            Toast.makeText(this, "保存失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-        }
+        // 暂时隐藏保存日志按钮，因为已经不卡了，不需要存日志了
+        btnSaveLog.setVisibility(View.GONE);
     }
 
     private void requestAmapData() {
@@ -243,13 +187,13 @@ public class MainActivity extends Activity {
     }
 
     private int parsePort() { try { return Integer.parseInt(etPort.getText().toString().trim()); } catch (Exception e) { return 9508; } }
-    private float parseFps() { try { float f = Float.parseFloat(etFps.getText().toString().trim()); if (f < 0.2f) f = 0.2f; if (f > 5f) f = 5f; return f; } catch (Exception e) { return 1f; } }
+    private float parseFps() { try { float f = Float.parseFloat(etFps.getText().toString().trim()); if (f < 0.2f) f = 0.2f; if (f > 5f) f = 5f; return f; } catch (Exception e) { return 2f; } }
 
     private void loadPrefs() {
         SharedPreferences p = getSharedPreferences("hud", MODE_PRIVATE);
         etIp.setText(p.getString("ip", "192.168.10.1"));
         etPort.setText(String.valueOf(p.getInt("port", 9508)));
-        etFps.setText(String.valueOf(p.getFloat("fps", 1f)));
+        etFps.setText(String.valueOf(p.getFloat("fps", 2f))); // 默认2帧，兼顾流畅与性能
     }
 
     private void savePrefs() {
