@@ -22,7 +22,6 @@ import java.io.FileOutputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
-import java.util.Set;
 
 public class MainActivity extends Activity {
     private HudEngine engine;
@@ -44,7 +43,18 @@ public class MainActivity extends Activity {
     private Runnable uiUpdateRunnable = new Runnable() {
         @Override
         public void run() {
-            tvAmapData.setText(logBuilder.toString());
+            HudState state = HudState.getInstance();
+            // 把解析好的干净数据展示在屏幕上
+            String displayText = "车速: " + state.currentSpeed + " km/h\n" +
+                                 "红绿灯: " + state.lightStatus + " (读秒 " + state.lightCountdown + ")\n" +
+                                 "到达时间: " + state.etaText + "\n" +
+                                 "剩余距离: " + state.remainDis + "\n" +
+                                 "剩余时间: " + state.remainTime + "\n" +
+                                 "转弯图标ID: " + state.turnIconId + "\n" +
+                                 "下一条路: " + state.nextRoadName + "\n\n" +
+                                 "===== 原始日志 =====\n" + logBuilder.toString();
+
+            tvAmapData.setText(displayText);
             scrollView.post(new Runnable() {
                 @Override
                 public void run() { scrollView.fullScroll(ScrollView.FOCUS_DOWN); }
@@ -56,74 +66,24 @@ public class MainActivity extends Activity {
     private final BroadcastReceiver amapReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            String action = intent.getAction();
-            if (action == null || !"AUTONAVI_STANDARD_BROADCAST_SEND".equals(action)) return;
+            // 调用解析器处理
+            AmapProtocol.parse(intent);
 
+            // 仅保留少量原始日志用于排错
             Bundle bundle = intent.getExtras();
-            if (bundle == null) return;
-
-            int type = intent.getIntExtra("KEY_TYPE", 0);
-            HudStateManager state = HudStateManager.getInstance();
-
-            // 提取车速 (修复类型转换问题)
-            if (bundle.containsKey("CUR_SPEED")) {
-                try {
-                    Object speedObj = bundle.get("CUR_SPEED");
-                    if (speedObj != null) {
-                        state.currentSpeed = (int) Double.parseDouble(speedObj.toString());
-                    }
-                } catch (Exception e) {}
-            }
-
-            // 提取导航核心数据 (来自 T:10001)
-            if (type == 10001) {
-                if (bundle.containsKey("ETA_TEXT")) {
-                    String eta = intent.getStringExtra("ETA_TEXT");
-                    // 日志里是 "预计下午01:35到达"，我们只取时间
-                    if (eta != null) {
-                        eta = eta.replace("预计", "").replace("到达", "");
-                        state.etaText = eta;
+            if (bundle != null) {
+                StringBuilder sb = new StringBuilder();
+                for (String key : bundle.keySet()) {
+                    if (key.equals("KEY_TYPE")) continue;
+                    Object value = bundle.get(key);
+                    if (value != null && !value.toString().isEmpty() && (key.contains("ICON") || key.contains("DIS") || key.contains("SPEED"))) {
+                        sb.append(key).append("=").append(value).append("; ");
                     }
                 }
-                if (bundle.containsKey("ROUTE_REMAIN_DIS")) {
-                    int dis = intent.getIntExtra("ROUTE_REMAIN_DIS", 0);
-                    if (dis >= 1000) {
-                        state.remainDis = String.format(Locale.getDefault(), "%.1f km", dis / 1000.0);
-                    } else {
-                        state.remainDis = dis + " m";
-                    }
+                if (sb.length() > 0) {
+                    logBuilder.append("[").append(sdf.format(new Date())).append("] ").append(sb.toString()).append("\n");
+                    if (logBuilder.length() > 20000) logBuilder.delete(0, 5000);
                 }
-                if (bundle.containsKey("ROUTE_REMAIN_TIME")) {
-                    int time = intent.getIntExtra("ROUTE_REMAIN_TIME", 0);
-                    state.remainTime = (time / 60) + " min";
-                }
-                if (bundle.containsKey("NEXT_ROAD_NAME")) {
-                    state.nextRoadName = intent.getStringExtra("NEXT_ROAD_NAME");
-                }
-            }
-
-            // 提取红绿灯
-            if (bundle.containsKey("EXTRA_TRAFFICLIGHTSTATUS")) {
-                state.lightStatus = intent.getIntExtra("EXTRA_TRAFFICLIGHTSTATUS", -1);
-                state.lightCountdown = intent.getIntExtra("EXTRA_REDLIGHTCOUNTDOWNSECONDS", 0);
-            } else if (bundle.containsKey("trafficLightStatus")) {
-                state.lightStatus = intent.getIntExtra("trafficLightStatus", -1);
-                state.lightCountdown = intent.getIntExtra("redLightCountDownSeconds", 0);
-            }
-
-            // 记录日志
-            StringBuilder sb = new StringBuilder();
-            Set<String> keys = bundle.keySet();
-            for (String key : keys) {
-                if (key.equals("KEY_TYPE")) continue;
-                Object value = bundle.get(key);
-                if (value != null && !value.toString().isEmpty()) {
-                    sb.append(key).append("=").append(value).append("; ");
-                }
-            }
-            if (sb.length() > 0) {
-                logBuilder.append("[").append(sdf.format(new Date())).append("] T:").append(type).append(" | ").append(sb.toString()).append("\n");
-                if (logBuilder.length() > 30000) logBuilder.delete(0, 10000);
             }
         }
     };
@@ -236,7 +196,7 @@ public class MainActivity extends Activity {
                 try {
                     File file = new File(getExternalFilesDir(null), "HudLog.txt");
                     FileOutputStream fos = new FileOutputStream(file);
-                    fos.write(logBuilder.toString().getBytes());
+                    fos.write(tvAmapData.getText().toString().getBytes());
                     fos.close();
                     Toast.makeText(MainActivity.this, "已保存至: " + file.getAbsolutePath(), Toast.LENGTH_LONG).show();
                 } catch (Exception e) {
