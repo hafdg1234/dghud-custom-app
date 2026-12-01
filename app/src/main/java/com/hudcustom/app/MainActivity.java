@@ -8,6 +8,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -81,7 +82,14 @@ public class MainActivity extends Activity {
             }
             
             tvAmapData.setText(logBuilder.toString());
-            scrollView.post(() -> scrollView.fullScroll(ScrollView.FOCUS_DOWN));
+            
+            // 传统写法，避免 Lambda 崩溃
+            scrollView.post(new Runnable() {
+                @Override
+                public void run() {
+                    scrollView.fullScroll(ScrollView.FOCUS_DOWN);
+                }
+            });
         }
     };
 
@@ -90,36 +98,51 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        tvStatus = findViewById(R.id.tvStatus);
-        tvStats = findViewById(R.id.tvStats);
-        tvAmapData = findViewById(R.id.tvAmapData);
-        scrollView = findViewById(R.id.scrollView);
-        etIp = findViewById(R.id.etIp);
-        etPort = findViewById(R.id.etPort);
-        etFps = findViewById(R.id.etFps);
-        etLimit = findViewById(R.id.etLimit);
-        cbLimit = findViewById(R.id.cbLimit);
-        cbMap = findViewById(R.id.cbMap);
-        previewView = findViewById(R.id.previewView);
-        btnStart = findViewById(R.id.btnStart);
-        btnStop = findViewById(R.id.btnStop);
-        Button btnHeartbeat = findViewById(R.id.btnHeartbeat);
-        Button btnSingle = findViewById(R.id.btnSingle);
-        Button btnRecover = findViewById(R.id.btnRecover);
-        Button btnSaveLog = findViewById(R.id.btnSaveLog);
+        tvStatus = (TextView) findViewById(R.id.tvStatus);
+        tvStats = (TextView) findViewById(R.id.tvStats);
+        tvAmapData = (TextView) findViewById(R.id.tvAmapData);
+        scrollView = (ScrollView) findViewById(R.id.scrollView);
+        etIp = (EditText) findViewById(R.id.etIp);
+        etPort = (EditText) findViewById(R.id.etPort);
+        etFps = (EditText) findViewById(R.id.etFps);
+        etLimit = (EditText) findViewById(R.id.etLimit);
+        cbLimit = (CheckBox) findViewById(R.id.cbLimit);
+        cbMap = (CheckBox) findViewById(R.id.cbMap);
+        previewView = (PreviewView) findViewById(R.id.previewView);
+        btnStart = (Button) findViewById(R.id.btnStart);
+        btnStop = (Button) findViewById(R.id.btnStop);
+        Button btnHeartbeat = (Button) findViewById(R.id.btnHeartbeat);
+        Button btnSingle = (Button) findViewById(R.id.btnSingle);
+        Button btnRecover = (Button) findViewById(R.id.btnRecover);
+        Button btnSaveLog = (Button) findViewById(R.id.btnSaveLog);
 
         engine = new HudEngine(this, new HudEngine.Listener() {
             @Override
             public void onPreview(final Bitmap bmp) {
-                runOnUiThread(() -> previewView.setBitmap(bmp));
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        previewView.setBitmap(bmp);
+                    }
+                });
             }
             @Override
             public void onStatus(final String msg) {
-                runOnUiThread(() -> tvStatus.setText("状态：" + msg));
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        tvStatus.setText("状态：" + msg);
+                    }
+                });
             }
             @Override
             public void onStats(final String stats) {
-                runOnUiThread(() -> tvStats.setText("统计：" + stats));
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        tvStats.setText("统计：" + stats);
+                    }
+                });
             }
         });
 
@@ -133,35 +156,68 @@ public class MainActivity extends Activity {
 
         requestAmapData();
 
-        btnHeartbeat.setOnClickListener(v -> new Thread(() -> engine.testHeartbeat(etIp.getText().toString().trim(), parsePort())).start());
-
-        btnStart.setOnClickListener(v -> {
-            savePrefs();
-            engine.start(etIp.getText().toString().trim(), parsePort(), parseFps(), cbLimit.isChecked(), parseInt(etLimit, 80), cbMap.isChecked());
-            btnStart.setEnabled(false);
-            btnStop.setEnabled(true);
-            requestAmapData();
+        btnHeartbeat.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        engine.testHeartbeat(etIp.getText().toString().trim(), parsePort());
+                    }
+                }).start();
+            }
         });
 
-        btnStop.setOnClickListener(v -> {
-            engine.stop();
-            btnStart.setEnabled(true);
-            btnStop.setEnabled(false);
+        btnStart.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                savePrefs();
+                engine.start(etIp.getText().toString().trim(), parsePort(), parseFps(), cbLimit.isChecked(), parseInt(etLimit, 80), cbMap.isChecked());
+                btnStart.setEnabled(false);
+                btnStop.setEnabled(true);
+                requestAmapData();
+            }
         });
 
-        btnSingle.setOnClickListener(v -> {
-            savePrefs();
-            engine.sendSingleFrame(etIp.getText().toString().trim(), parsePort(), cbLimit.isChecked(), parseInt(etLimit, 80), cbMap.isChecked());
+        btnStop.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                engine.stop();
+                btnStart.setEnabled(true);
+                btnStop.setEnabled(false);
+            }
         });
 
-        btnRecover.setOnClickListener(v -> new Thread(() -> engine.clearHud(etIp.getText().toString().trim(), parsePort())).start());
+        btnSingle.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                savePrefs();
+                engine.sendSingleFrame(etIp.getText().toString().trim(), parsePort(), cbLimit.isChecked(), parseInt(etLimit, 80), cbMap.isChecked());
+            }
+        });
 
-        btnSaveLog.setOnClickListener(v -> saveLogToFile());
+        btnRecover.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        engine.clearHud(etIp.getText().toString().trim(), parsePort());
+                    }
+                }).start();
+            }
+        });
+
+        btnSaveLog.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                saveLogToFile();
+            }
+        });
     }
 
     private void saveLogToFile() {
         try {
-            // 使用 App 私有目录，不需要申请存储权限
             File dir = getExternalFilesDir(null);
             if (dir != null && !dir.exists()) dir.mkdirs();
             
@@ -179,8 +235,6 @@ public class MainActivity extends Activity {
 
     private void requestAmapData() {
         Intent intent = new Intent("AUTONAVI_STANDARD_BROADCAST_RECV");
-        
-        // 根据手册，定向发送给高德车机版，防止被系统拦截
         intent.setPackage("com.autonavi.amapauto");
         intent.putExtra("KEY_TYPE", 10062);
         sendBroadcast(intent);
