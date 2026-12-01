@@ -10,7 +10,6 @@ import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -32,9 +31,6 @@ public class MainActivity extends Activity {
     private EditText etIp;
     private EditText etPort;
     private EditText etFps;
-    private EditText etLimit;
-    private CheckBox cbLimit;
-    private CheckBox cbMap;
     private Button btnStart;
     private Button btnStop;
 
@@ -83,7 +79,6 @@ public class MainActivity extends Activity {
             
             tvAmapData.setText(logBuilder.toString());
             
-            // 传统写法，避免 Lambda 崩溃
             scrollView.post(new Runnable() {
                 @Override
                 public void run() {
@@ -105,9 +100,6 @@ public class MainActivity extends Activity {
         etIp = (EditText) findViewById(R.id.etIp);
         etPort = (EditText) findViewById(R.id.etPort);
         etFps = (EditText) findViewById(R.id.etFps);
-        etLimit = (EditText) findViewById(R.id.etLimit);
-        cbLimit = (CheckBox) findViewById(R.id.cbLimit);
-        cbMap = (CheckBox) findViewById(R.id.cbMap);
         previewView = (PreviewView) findViewById(R.id.previewView);
         btnStart = (Button) findViewById(R.id.btnStart);
         btnStop = (Button) findViewById(R.id.btnStop);
@@ -172,7 +164,8 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 savePrefs();
-                engine.start(etIp.getText().toString().trim(), parsePort(), parseFps(), cbLimit.isChecked(), parseInt(etLimit, 80), cbMap.isChecked());
+                // 默认开启限速(80)和地图占位
+                engine.start(etIp.getText().toString().trim(), parsePort(), parseFps(), true, 80, true);
                 btnStart.setEnabled(false);
                 btnStop.setEnabled(true);
                 requestAmapData();
@@ -192,7 +185,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 savePrefs();
-                engine.sendSingleFrame(etIp.getText().toString().trim(), parsePort(), cbLimit.isChecked(), parseInt(etLimit, 80), cbMap.isChecked());
+                engine.sendSingleFrame(etIp.getText().toString().trim(), parsePort(), true, 80, true);
             }
         });
 
@@ -251,22 +244,17 @@ public class MainActivity extends Activity {
 
     private int parsePort() { try { return Integer.parseInt(etPort.getText().toString().trim()); } catch (Exception e) { return 9508; } }
     private float parseFps() { try { float f = Float.parseFloat(etFps.getText().toString().trim()); if (f < 0.2f) f = 0.2f; if (f > 5f) f = 5f; return f; } catch (Exception e) { return 1f; } }
-    private int parseInt(EditText et, int def) { try { return Integer.parseInt(et.getText().toString().trim()); } catch (Exception e) { return def; } }
 
     private void loadPrefs() {
         SharedPreferences p = getSharedPreferences("hud", MODE_PRIVATE);
         etIp.setText(p.getString("ip", "192.168.10.1"));
         etPort.setText(String.valueOf(p.getInt("port", 9508)));
         etFps.setText(String.valueOf(p.getFloat("fps", 1f)));
-        etLimit.setText(String.valueOf(p.getInt("limit", 80)));
-        cbLimit.setChecked(p.getBoolean("showLimit", true));
-        cbMap.setChecked(p.getBoolean("showMap", true));
     }
 
     private void savePrefs() {
         SharedPreferences p = getSharedPreferences("hud", MODE_PRIVATE);
         p.edit().putString("ip", etIp.getText().toString().trim()).putInt("port", parsePort())
-                .putFloat("fps", parseFps()).putInt("limit", parseInt(etLimit, 80))
-                .putBoolean("showLimit", cbLimit.isChecked()).putBoolean("showMap", cbMap.isChecked()).apply();
+                .putFloat("fps", parseFps()).apply();
     }
 }
