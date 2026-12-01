@@ -5,9 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RectF;
 import android.net.wifi.WifiManager;
-import android.text.TextUtils;
 
 import java.io.ByteArrayOutputStream;
 import java.net.DatagramPacket;
@@ -48,13 +46,13 @@ public class HudEngine {
     private final Bitmap frameBitmap;
     private final Canvas frameCanvas;
     
-    // 各种画笔
     private final Paint borderPaint = new Paint();
     private final Paint textPaint = new Paint();
     private final Paint bigTextPaint = new Paint();
     private final Paint limitPaint = new Paint();
     private final Paint progressPaint = new Paint();
     private final Paint progressBgPaint = new Paint();
+    private final Paint lightPaint = new Paint();
     private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.getDefault());
 
     public HudEngine(Context context, Listener listener) {
@@ -63,21 +61,28 @@ public class HudEngine {
         frameBitmap = Bitmap.createBitmap(480, 240, Bitmap.Config.ARGB_8888);
         frameCanvas = new Canvas(frameBitmap);
         
+        borderPaint.setColor(Color.DKGRAY);
+        borderPaint.setStyle(Paint.Style.STROKE);
+        borderPaint.setStrokeWidth(2);
+
         textPaint.setColor(Color.WHITE);
-        textPaint.setTextSize(16);
+        textPaint.setTextSize(20);
         textPaint.setAntiAlias(true);
         
         bigTextPaint.setColor(Color.WHITE);
-        bigTextPaint.setTextSize(64);
+        bigTextPaint.setTextSize(90);
         bigTextPaint.setAntiAlias(true);
         
         limitPaint.setStyle(Paint.Style.STROKE);
-        limitPaint.setStrokeWidth(3);
+        limitPaint.setStrokeWidth(4);
         limitPaint.setColor(Color.RED);
         limitPaint.setAntiAlias(true);
 
         progressPaint.setColor(Color.GREEN);
         progressBgPaint.setColor(Color.GRAY);
+        
+        lightPaint.setAntiAlias(true);
+        lightPaint.setStyle(Paint.Style.FILL);
     }
 
     public void start(final String ip, final int port, final float fps) {
@@ -160,9 +165,7 @@ public class HudEngine {
         
         long t1 = System.currentTimeMillis();
         
-        // HUD1 只作为保活，不发红绿灯数据，因为我们自己画
         sendHud1KeepAlive(ip, port, seqVal);
-        // HUDI 发送整张画好的图
         sendHudi(png, seqVal, ip, port);
         
         lastSendMs = System.currentTimeMillis() - t1;
@@ -184,72 +187,69 @@ public class HudEngine {
     private Bitmap renderFrame() {
         frameCanvas.drawColor(Color.BLACK);
         
-        // 获取高德实时数据
+        // 画一个边框，用来确认是否铺满了整个 480x240 区域
+        frameCanvas.drawRect(1, 1, 479, 239, borderPaint);
+        
         HudStateManager state = HudStateManager.getInstance();
         
         // === 左侧区域：时间与行程信息 ===
-        textPaint.setTextSize(20);
+        textPaint.setTextSize(22);
+        textPaint.setColor(Color.WHITE);
         frameCanvas.drawText(timeFormat.format(new Date()), 20, 40, textPaint);
-        textPaint.setTextSize(14);
-        frameCanvas.drawText("16:40 到", 20, 70, textPaint);
-        frameCanvas.drawText("6.3 km", 20, 95, textPaint);
-        frameCanvas.drawText("12 min", 20, 120, textPaint);
+        
+        textPaint.setTextSize(16);
+        frameCanvas.drawText("16:40 到", 20, 80, textPaint);
+        frameCanvas.drawText("6.3 km", 20, 110, textPaint);
+        frameCanvas.drawText("12 min", 20, 140, textPaint);
 
         // === 中间区域：车速与限速 ===
         int speed = (int) state.currentSpeed;
-        bigTextPaint.setTextSize(70);
-        frameCanvas.drawText(String.valueOf(speed), 180, 190, bigTextPaint);
-        textPaint.setTextSize(16);
-        frameCanvas.drawText("km/h", 270, 190, textPaint);
+        bigTextPaint.setTextSize(90);
+        frameCanvas.drawText(String.valueOf(speed), 190, 185, bigTextPaint);
+        
+        textPaint.setTextSize(18);
+        frameCanvas.drawText("km/h", 310, 185, textPaint);
         
         // 限速图标
         limitPaint.setColor(Color.WHITE);
-        frameCanvas.drawCircle(330, 165, 20, limitPaint);
+        frameCanvas.drawCircle(390, 150, 24, limitPaint);
         textPaint.setColor(Color.WHITE);
-        textPaint.setTextSize(20);
-        frameCanvas.drawText("80", 315, 172, textPaint);
+        textPaint.setTextSize(24);
+        frameCanvas.drawText("80", 373, 159, textPaint);
 
         // === 中间下方进度条 ===
-        frameCanvas.drawRect(140, 215, 340, 220, progressBgPaint);
-        frameCanvas.drawRect(140, 215, 240, 220, progressPaint);
+        progressBgPaint.setColor(Color.GRAY);
+        frameCanvas.drawRect(160, 210, 340, 216, progressBgPaint);
+        progressPaint.setColor(Color.GREEN);
+        frameCanvas.drawRect(160, 210, 250, 216, progressPaint);
 
-        // === 右侧区域：红绿灯与转向 ===
-        // 绘制原生红绿灯 UI (替换原厂图标)
+        // === 右侧区域：红绿灯 ===
         if (state.lightStatus > 0 && state.lightCountdown > 0) {
-            int cx = 400;
+            int cx = 430;
             int cy = 60;
             int r = 30;
             
-            // 根据状态变色 (1红, 2黄, 4绿)
             if (state.lightStatus == 1) {
-                frameCanvas.drawCircle(cx, cy, r, createPaint(Color.RED, Paint.Style.FILL));
+                lightPaint.setColor(Color.RED);
             } else if (state.lightStatus == 4) {
-                frameCanvas.drawCircle(cx, cy, r, createPaint(Color.GREEN, Paint.Style.FILL));
+                lightPaint.setColor(Color.GREEN);
             } else {
-                frameCanvas.drawCircle(cx, cy, r, createPaint(Color.YELLOW, Paint.Style.FILL));
+                lightPaint.setColor(Color.YELLOW);
             }
+            frameCanvas.drawCircle(cx, cy, r, lightPaint);
             
-            // 读秒文字
             textPaint.setColor(Color.WHITE);
             textPaint.setTextSize(28);
             String cdStr = String.valueOf(state.lightCountdown);
             float tw = textPaint.measureText(cdStr);
             frameCanvas.drawText(cdStr, cx - tw/2, cy + 10, textPaint);
+        } else {
+            // 没有红绿灯数据时，画个灰圈占位
+            limitPaint.setColor(Color.GRAY);
+            frameCanvas.drawCircle(430, 60, 30, limitPaint);
         }
 
-        // 右侧下方进度条
-        frameCanvas.drawRect(360, 215, 460, 220, progressBgPaint);
-        frameCanvas.drawRect(360, 215, 420, 220, createPaint(Color.RED, Paint.Style.FILL));
-
         return frameBitmap;
-    }
-
-    private Paint createPaint(int color, Paint.Style style) {
-        Paint p = new Paint();
-        p.setColor(color);
-        p.setStyle(style);
-        p.setAntiAlias(true);
-        return p;
     }
 
     private void sendHudpLayout(String ip, int port) {
@@ -275,7 +275,6 @@ public class HudEngine {
         socket.send(new DatagramPacket(bb.array(), bb.array().length, InetAddress.getByName(ip), port));
     }
 
-    // 保活包，不发具体灯的数据
     private void sendHud1KeepAlive(String ip, int port, int seqVal) {
         try {
             DatagramSocket socket = new DatagramSocket();
@@ -284,9 +283,9 @@ public class HudEngine {
                 bb.put("HUD1".getBytes(StandardCharsets.US_ASCII));
                 bb.putShort((short) 3);
                 bb.putShort((short) (seqVal & 0xFFFF));
-                bb.put((byte) 1); // mode=1
-                bb.put((byte) 0); // n_lights=0
-                bb.put((byte) 0); // n_lanes=0
+                bb.put((byte) 1); 
+                bb.put((byte) 0); 
+                bb.put((byte) 0); 
                 socket.send(new DatagramPacket(bb.array(), bb.array().length, InetAddress.getByName(ip), port));
             } finally {
                 socket.close();
