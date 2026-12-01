@@ -50,8 +50,6 @@ public class HudEngine {
     private final Paint textPaint = new Paint();
     private final Paint bigTextPaint = new Paint();
     private final Paint limitPaint = new Paint();
-    private final Paint progressPaint = new Paint();
-    private final Paint progressBgPaint = new Paint();
     private final Paint lightPaint = new Paint();
     private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.getDefault());
 
@@ -64,24 +62,21 @@ public class HudEngine {
         
         borderPaint.setColor(Color.WHITE);
         borderPaint.setStyle(Paint.Style.STROKE);
-        borderPaint.setStrokeWidth(4); // 加粗边框
+        borderPaint.setStrokeWidth(2);
 
         textPaint.setColor(Color.WHITE);
-        textPaint.setTextSize(28); // 加大字号
+        textPaint.setTextSize(28);
         textPaint.setAntiAlias(true);
         
         bigTextPaint.setColor(Color.WHITE);
-        bigTextPaint.setTextSize(110);
+        bigTextPaint.setTextSize(140);
         bigTextPaint.setAntiAlias(true);
         
         limitPaint.setStyle(Paint.Style.STROKE);
-        limitPaint.setStrokeWidth(5);
+        limitPaint.setStrokeWidth(6);
         limitPaint.setColor(Color.RED);
         limitPaint.setAntiAlias(true);
 
-        progressPaint.setColor(Color.GREEN);
-        progressBgPaint.setColor(Color.GRAY);
-        
         lightPaint.setAntiAlias(true);
         lightPaint.setStyle(Paint.Style.FILL);
     }
@@ -90,14 +85,6 @@ public class HudEngine {
         stopInternal(false);
         running = true;
         acquireWifiLock();
-        
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                // 发送布局参数，尝试让底层撑满
-                sendHudpLayout(ip, port);
-            }
-        }).start();
 
         long period = (long) (1000f / fps);
         if (period < 100) period = 100;
@@ -139,7 +126,6 @@ public class HudEngine {
             @Override
             public void run() {
                 try {
-                    sendHudpLayout(ip, port);
                     doFrame(ip, port);
                 } catch (Exception e) {}
             }
@@ -174,98 +160,57 @@ public class HudEngine {
             if (listener != null) {
                 Bitmap copy = bmp.copy(Bitmap.Config.ARGB_8888, false);
                 listener.onPreview(copy);
-                listener.onStats("编码 " + lastEncodeMs + "ms  发送 " + lastSendMs
-                        + "ms  失败 " + failCount + "  帧 " + frameCount
-                        + "  PNG " + png.length + "B");
+                listener.onStats("编码 " + lastEncodeMs + "ms  发送 " + lastSendMs + "ms  帧 " + frameCount + "  PNG " + png.length + "B");
             }
         }
     }
 
     private Bitmap renderFrame() {
+        // 黑底不透明背景
         frameCanvas.drawColor(Color.BLACK);
-        
-        // 画一个全屏大边框，不管它缩不缩放，都必须能看到这四个角
-        frameCanvas.drawRect(2, 2, 478, 238, borderPaint);
         
         HudStateManager state = HudStateManager.getInstance();
         
-        // === 左侧区域：时间与行程信息 (用我们抓到的真实数据) ===
-        textPaint.setTextSize(26);
-        frameCanvas.drawText(timeFormat.format(new Date()), 20, 40, textPaint);
+        // === 顶部区域：导航与时间 ===
+        textPaint.setTextSize(30);
+        frameCanvas.drawText(state.etaText, 20, 40, textPaint);
+        frameCanvas.drawText(state.remainDis, 180, 40, textPaint);
+        frameCanvas.drawText(state.remainTime, 320, 40, textPaint);
         
-        textPaint.setTextSize(22);
-        frameCanvas.drawText(state.etaText + " 到", 20, 80, textPaint);
-        frameCanvas.drawText(state.remainDis, 20, 120, textPaint);
-        frameCanvas.drawText(state.remainTime, 20, 160, textPaint);
+        // === 底部左侧：超大时速 ===
+        bigTextPaint.setTextSize(160);
+        frameCanvas.drawText(String.valueOf(state.currentSpeed), 30, 210, bigTextPaint);
+        
+        textPaint.setTextSize(28);
+        frameCanvas.drawText("km/h", 200, 210, textPaint);
 
-        // === 中间区域：车速与限速 ===
-        int speed = (int) state.currentSpeed;
-        bigTextPaint.setTextSize(130);
-        frameCanvas.drawText(String.valueOf(speed), 180, 200, bigTextPaint);
-        
-        textPaint.setTextSize(24);
-        frameCanvas.drawText("km/h", 320, 200, textPaint);
-        
-        // 限速图标
-        limitPaint.setColor(Color.WHITE);
-        frameCanvas.drawCircle(410, 160, 36, limitPaint);
-        textPaint.setColor(Color.WHITE);
-        textPaint.setTextSize(36);
-        frameCanvas.drawText("80", 388, 172, textPaint);
-
-        // === 右侧区域：红绿灯 ===
+        // === 底部右侧：红绿灯与限速 ===
         if (state.lightStatus > 0 && state.lightCountdown > 0) {
-            int cx = 410;
-            int cy = 60;
-            int r = 40;
+            int cx = 380;
+            int cy = 160;
+            int r = 50;
             
-            if (state.lightStatus == 1) {
-                lightPaint.setColor(Color.RED);
-            } else if (state.lightStatus == 4) {
-                lightPaint.setColor(Color.GREEN);
-            } else {
-                lightPaint.setColor(Color.YELLOW);
-            }
+            if (state.lightStatus == 1) lightPaint.setColor(Color.RED);
+            else if (state.lightStatus == 4) lightPaint.setColor(Color.GREEN);
+            else lightPaint.setColor(Color.YELLOW);
+            
             frameCanvas.drawCircle(cx, cy, r, lightPaint);
             
             textPaint.setColor(Color.WHITE);
-            textPaint.setTextSize(40);
+            textPaint.setTextSize(60);
             String cdStr = String.valueOf(state.lightCountdown);
             float tw = textPaint.measureText(cdStr);
-            frameCanvas.drawText(cdStr, cx - tw/2, cy + 14, textPaint);
+            frameCanvas.drawText(cdStr, cx - tw/2, cy + 20, textPaint);
         } else {
-            // 转向图标占位 (未来把真实的转弯箭头画这里)
-            limitPaint.setColor(Color.GRAY);
-            frameCanvas.drawCircle(410, 60, 40, limitPaint);
-            textPaint.setTextSize(20);
-            frameCanvas.drawText("等待转向", 375, 65, textPaint);
+            // 没红绿灯时，显示限速圈
+            limitPaint.setColor(Color.RED);
+            frameCanvas.drawCircle(400, 160, 45, limitPaint);
+            textPaint.setColor(Color.WHITE);
+            textPaint.setTextSize(50);
+            frameCanvas.drawText("80", 378, 178, textPaint);
         }
 
         return frameBitmap;
-    }
-
-    private void sendHudpLayout(String ip, int port) {
-        try {
-            DatagramSocket socket = new DatagramSocket();
-            try {
-                // 发送布局参数，有些车机底层靠这个撑开画面
-                sendHudpPacket(socket, ip, port, 3, 0, 60, 0); // 放大 size
-                sendHudpPacket(socket, ip, port, 4, 0, 480, 0); // 最大宽度
-            } finally {
-                socket.close();
-            }
-        } catch (Exception e) {}
-    }
-
-    private void sendHudpPacket(DatagramSocket socket, String ip, int port, int kind, int channel, int v1, int v2) throws Exception {
-        ByteBuffer bb = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
-        bb.put("HUDP".getBytes(StandardCharsets.US_ASCII));
-        bb.putShort((short) 1);
-        bb.put((byte) kind);
-        bb.put((byte) channel);
-        bb.putShort((short) v1);
-        bb.putShort((short) v2);
-        socket.send(new DatagramPacket(bb.array(), bb.array().length, InetAddress.getByName(ip), port));
     }
 
     private void sendHud1KeepAlive(String ip, int port, int seqVal) {
