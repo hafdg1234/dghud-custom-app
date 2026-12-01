@@ -13,11 +13,13 @@ import android.os.Looper;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.Set;
 
 public class MainActivity extends Activity {
     private HudEngine engine;
@@ -25,6 +27,7 @@ public class MainActivity extends Activity {
     private TextView tvStatus;
     private TextView tvStats;
     private TextView tvAmapData;
+    private ScrollView scrollView;
     private EditText etIp;
     private EditText etPort;
     private EditText etFps;
@@ -32,17 +35,19 @@ public class MainActivity extends Activity {
     private Button btnStop;
 
     private SimpleDateFormat sdf = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
+    private StringBuilder logBuilder = new StringBuilder();
 
-    // 定时刷新UI的Handler
     private Handler uiHandler = new Handler(Looper.getMainLooper());
     private Runnable uiUpdateRunnable = new Runnable() {
         @Override
         public void run() {
-            HudStateManager state = HudStateManager.getInstance();
-            tvAmapData.setText("实时数据:\n车速: " + state.currentSpeed + " km/h\n" +
-                               "红绿灯状态: " + state.lightStatus + "\n" +
-                               "读秒: " + state.lightCountdown + " s");
-            uiHandler.postDelayed(this, 1000); // 每秒刷新一次界面文本
+            // 每秒只刷新一次界面，防止卡顿
+            tvAmapData.setText(logBuilder.toString());
+            scrollView.post(new Runnable() {
+                @Override
+                public void run() { scrollView.fullScroll(ScrollView.FOCUS_DOWN); }
+            });
+            uiHandler.postDelayed(this, 1000); 
         }
     };
 
@@ -50,34 +55,42 @@ public class MainActivity extends Activity {
         @Override
         public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
-            if (action == null) return;
+            if (action == null || !"AUTONAVI_STANDARD_BROADCAST_SEND".equals(action)) return;
 
+            Bundle bundle = intent.getExtras();
+            if (bundle == null) return;
+
+            int type = intent.getIntExtra("KEY_TYPE", 0);
             HudStateManager state = HudStateManager.getInstance();
 
-            if ("AUTONAVI_STANDARD_BROADCAST_SEND".equals(action)) {
-                // 1. 抓取车速
-                if (intent.hasExtra("CUR_SPEED")) {
-                    state.currentSpeed = intent.getDoubleExtra("CUR_SPEED", 0);
+            // 1. 解析核心数据供 HUD 绘图
+            if (bundle.containsKey("CUR_SPEED")) {
+                state.currentSpeed = intent.getDoubleExtra("CUR_SPEED", 0);
+            }
+            if (bundle.containsKey("EXTRA_TRAFFICLIGHTSTATUS")) {
+                state.lightStatus = intent.getIntExtra("EXTRA_TRAFFICLIGHTSTATUS", -1);
+                state.lightCountdown = intent.getIntExtra("EXTRA_REDLIGHTCOUNTDOWNSECONDS", 0);
+            } else if (bundle.containsKey("trafficLightStatus")) {
+                state.lightStatus = intent.getIntExtra("trafficLightStatus", -1);
+                state.lightCountdown = intent.getIntExtra("redLightCountDownSeconds", 0);
+            }
+
+            // 2. 扒出所有隐藏字段，只记录有非空值的包
+            StringBuilder sb = new StringBuilder();
+            Set<String> keys = bundle.keySet();
+            for (String key : keys) {
+                if (key.equals("KEY_TYPE")) continue;
+                Object value = bundle.get(key);
+                if (value != null && !value.toString().isEmpty()) {
+                    sb.append(key).append("=").append(value).append("; ");
                 }
+            }
 
-                // 2. 抓取红绿灯 (兼容两种命名方式)
-                int lStatus = -1;
-                int lCountdown = 0;
-                boolean hasLight = false;
-
-                if (intent.hasExtra("EXTRA_TRAFFICLIGHTSTATUS")) {
-                    lStatus = intent.getIntExtra("EXTRA_TRAFFICLIGHTSTATUS", -1);
-                    lCountdown = intent.getIntExtra("EXTRA_REDLIGHTCOUNTDOWNSECONDS", 0);
-                    hasLight = true;
-                } else if (intent.hasExtra("trafficLightStatus")) {
-                    lStatus = intent.getIntExtra("trafficLightStatus", -1);
-                    lCountdown = intent.getIntExtra("redLightCountDownSeconds", 0);
-                    hasLight = true;
-                }
-
-                if (hasLight) {
-                    state.lightStatus = lStatus;
-                    state.lightCountdown = lCountdown;
+            if (sb.length() > 0) {
+                logBuilder.append("[").append(sdf.format(new Date())).append("] T:").append(type).append(" | ").append(sb.toString()).append("\n");
+                // 限制日志长度防止内存溢出
+                if (logBuilder.length() > 30000) {
+                    logBuilder.delete(0, 10000);
                 }
             }
         }
@@ -91,6 +104,7 @@ public class MainActivity extends Activity {
         tvStatus = (TextView) findViewById(R.id.tvStatus);
         tvStats = (TextView) findViewById(R.id.tvStats);
         tvAmapData = (TextView) findViewById(R.id.tvAmapData);
+        scrollView = (ScrollView) findViewById(R.id.scrollView);
         etIp = (EditText) findViewById(R.id.etIp);
         etPort = (EditText) findViewById(R.id.etPort);
         etFps = (EditText) findViewById(R.id.etFps);
@@ -135,7 +149,6 @@ public class MainActivity extends Activity {
 
         requestAmapData();
         
-        // 启动定时刷新UI
         uiHandler.post(uiUpdateRunnable);
 
         btnHeartbeat.setOnClickListener(new View.OnClickListener() {
@@ -186,7 +199,12 @@ public class MainActivity extends Activity {
             }
         });
 
-        btnSaveLog.setVisibility(View.GONE);
+        btnSaveLog.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                tvStatus.setText("状态：请去 Android/data/com.hudcustom.app/files/ 提取");
+            }
+        });
     }
 
     private void requestAmapData() {
